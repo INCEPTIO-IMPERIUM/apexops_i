@@ -1,5 +1,6 @@
 import type { Socket } from 'socket.io';
 import { decideIssueStreamJoin, isProjectRoom } from './issueStream';
+import { onSafe } from './socketGuard';
 
 /**
  * The `issues-join` handler, taken out of `server.ts` so it can be driven by a
@@ -13,14 +14,12 @@ export interface IssueStreamDeps {
     /** The verified user for this socket, or undefined for an anonymous one. */
     getUser: (socketId: string) => { id: number } | undefined;
     /** `lib/projectAccess.ts`'s `resolveMembership`, injected rather than imported. */
-    resolveMembership: (
-        slug: string,
-        userId: number
-    ) => Promise<{ project: { id: number } } | null>;
+    resolveMembership: (slug: string, userId: number) => Promise<{ project: { id: number } } | null>;
 }
 
 export function attachIssueStream(socket: Socket, deps: IssueStreamDeps): void {
-    socket.on('issues-join', async (data: { slug?: unknown }) => {
+    onSafe(socket, 'issues-join', async (payload) => {
+        const data = payload as { slug?: unknown } | null | undefined;
         const user = deps.getUser(socket.id);
         const slug = typeof data?.slug === 'string' ? data.slug : null;
 
