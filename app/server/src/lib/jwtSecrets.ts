@@ -27,6 +27,13 @@ const isProduction = process.env.NODE_ENV === 'production';
 const MIN_SECRET_LENGTH = 32;
 
 /**
+ * Values this repository publishes: example files, guides, CI and the fallbacks
+ * below. All are long enough to pass the length check, and anyone who has read
+ * the repository can sign a token with them.
+ */
+const SAMPLE_VALUE = /change[-_ ]?(me|this|in[-_ ]production)|^(dev|ci)-only-/i;
+
+/**
  * Development-only defaults. Deliberately obvious rather than random: a
  * regenerated-per-boot secret would invalidate every token on every restart and
  * make local work miserable. These are safe *only* because production cannot
@@ -45,13 +52,17 @@ function requireSecret(name: keyof typeof DEV_FALLBACKS): string {
             throw new Error(
                 `[startup] ${name} is not set. Refusing to start in production: ` +
                     'without it the server would sign tokens with a public default and ' +
-                    'anyone could forge a session.'
+                    'anyone could forge a session.',
             );
         }
         if (value.length < MIN_SECRET_LENGTH) {
+            throw new Error(`[startup] ${name} must be at least ${MIN_SECRET_LENGTH} characters ` + `(got ${value.length}). Refusing to start in production.`);
+        }
+        if (SAMPLE_VALUE.test(value)) {
             throw new Error(
-                `[startup] ${name} must be at least ${MIN_SECRET_LENGTH} characters ` +
-                    `(got ${value.length}). Refusing to start in production.`
+                `[startup] ${name} is a sample value from this repository. Refusing to start ` +
+                    'in production: anyone could forge a session with it. Generate one with ' +
+                    `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`,
             );
         }
         return value;
@@ -60,11 +71,11 @@ function requireSecret(name: keyof typeof DEV_FALLBACKS): string {
     if (!value) {
         // Warned every boot on purpose: the point is that nobody reaches
         // production having never seen this line.
-        console.warn(
-            `[startup] ${name} is not set — using a development default. ` +
-                'This will refuse to start when NODE_ENV=production.'
-        );
+        console.warn(`[startup] ${name} is not set — using a development default. ` + 'This will refuse to start when NODE_ENV=production.');
         return DEV_FALLBACKS[name];
+    }
+    if (SAMPLE_VALUE.test(value)) {
+        console.warn(`[startup] ${name} is a sample value from this repository, so anyone can forge ` + 'a session. This will refuse to start when NODE_ENV=production.');
     }
     return value;
 }
