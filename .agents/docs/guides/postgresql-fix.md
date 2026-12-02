@@ -44,13 +44,13 @@
 2. เชื่อมต่อกับ PostgreSQL 18
 3. คลิกขวาที่ **Login/Group Roles** → **postgres**
 4. ไปที่ tab **Definition**
-5. ใส่ password ใหม่: `123456789`
+5. ใส่ password ใหม่: `<your-password>`
 6. คลิก **Save**
 
 ### หรือใช้ SQL:
 
 ```sql
-ALTER USER postgres WITH PASSWORD '123456789';
+ALTER USER postgres WITH PASSWORD '<your-password>';
 ```
 
 ---

@@ -19,22 +19,14 @@ import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import type { ChatMessage } from './utils/chat';
 import ingestRoutes from './api/ingest';
-import {
-    parseDirectRoom,
-    isParticipant,
-    sanitizeMessageContent,
-    RateLimiter,
-} from './utils/chatRoom';
+import { parseDirectRoom, isParticipant, sanitizeMessageContent, RateLimiter } from './utils/chatRoom';
 import prisma from './lib/prisma';
 import { SECRET_KEY, JWT_ALGORITHM } from './lib/jwtSecrets';
-import {
-    decideMonitorAdmit,
-    MONITOR_ERR_FORBIDDEN,
-    type MonitorAdmit,
-} from './lib/monitorAccess';
 import { scheduleRetentionPrune } from './lib/retention';
 import { resolveMembership } from './lib/projectAccess';
 import { attachIssueStream } from './lib/issueStreamHandler';
+import { attachConsoleRelay, type AppInfo } from './lib/consoleRelayHandler';
+import { onSafe } from './lib/socketGuard';
 import { registerRealtime } from './lib/realtime';
 
 // ── Express App ──────────────────────────────────────────────
@@ -52,12 +44,14 @@ app.use('/api/ingest', ingestRoutes);
 
 // CORS: allow frontend dev server (Vite 5173) and explicit preflight
 const corsOrigin = process.env.CORS_ORIGIN || 'http://localhost:5173';
-app.use(cors({
-    origin: corsOrigin.includes(',') ? corsOrigin.split(',').map((o: string) => o.trim()) : corsOrigin,
-    credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
-}));
+app.use(
+    cors({
+        origin: corsOrigin.includes(',') ? corsOrigin.split(',').map((o: string) => o.trim()) : corsOrigin,
+        credentials: true,
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'Authorization'],
+    }),
+);
 app.use(express.json());
 
 // ── Socket.IO Server ─────────────────────────────────────────
@@ -81,16 +75,6 @@ registerRealtime(io);
 let dbConnected = false;
 
 // ── Socket.IO Events ─────────────────────────────────────────
-interface AppInfo {
-    socketId: string;
-    appName: string;
-    url: string;
-    connectedAt: string;
-}
-
-/** Upper bound on logs relayed per emit — one socket must not flood every monitor. */
-const MAX_RELAYED_LOGS = 100;
-
 const connectedClients = {
     monitors: new Set<string>(),
     targetApps: new Map<string, AppInfo>(),
@@ -149,77 +133,24 @@ io.use(async (socket, next) => {
 io.on('connection', (socket) => {
     console.log('👤 User connected via WebSocket:', socket.id);
 
-    socket.on('register', async (data: { clientType: string; appName?: string; url?: string; userId?: string }) => {
-        if (data.clientType === 'monitor') {
-            // ADMINS ONLY (S9-D5). This room receives every target app's console
-            // output, so an anonymous socket joining it is a cross-project leak —
-            // the exact defect that got the :8082 native relay deleted (spec D6).
-            // It survived here in socket.io form because the handshake auth is
-            // optional for the SDK's benefit; the room has to gate itself.
-            //
-            // Authenticated was not enough. The surface is `/admin/console`, filed
-            // under Administration, and the transport has to agree with the label
-            // on the door — otherwise hiding the sidebar row is the only control.
-            const user = socketUsers.get(socket.id);
-
-            // Read role and isActive FRESH, exactly as `authorize()` does. The
-            // token's role claim is display only; trusting it here would leave a
-            // demoted admin monitoring until their token happened to expire.
-            let admit: MonitorAdmit;
-            if (!user) {
-                admit = decideMonitorAdmit(null);
-            } else {
-                try {
-                    const current = await prisma.user.findUnique({
-                        where: { id: user.id },
-                        select: { role: true, isActive: true },
-                    });
-                    admit = decideMonitorAdmit({
-                        exists: current !== null,
-                        role: current?.role ?? null,
-                        isActive: current?.isActive ?? null,
-                    });
-                } catch (err) {
-                    // Fail CLOSED. If the role cannot be read the answer is "no",
-                    // never "assume the handshake was good enough".
-                    console.error('monitor admit lookup failed:', err);
-                    admit = { ok: false, error: MONITOR_ERR_FORBIDDEN };
-                }
-            }
-
-            if (!admit.ok) {
-                socket.emit('monitor-error', { error: admit.error });
-                return;
-            }
-
-            // Re-checked after the await: the socket may have disconnected while
-            // the lookup was in flight, and joining a dead socket to the room
-            // leaves a stale id in `connectedClients.monitors`.
-            if (!socket.connected) return;
-
-            connectedClients.monitors.add(socket.id);
-            socket.join('monitors');
-            socket.emit('target-apps-list', Array.from(connectedClients.targetApps.values()));
-        } else if (data.clientType === 'target-app') {
-            const appInfo: AppInfo = {
-                socketId: socket.id, appName: data.appName || 'Unknown',
-                url: data.url || 'Unknown', connectedAt: new Date().toISOString(),
+    attachConsoleRelay(socket, {
+        io,
+        getUser: (socketId) => socketUsers.get(socketId),
+        readPrincipal: async (userId) => {
+            const current = await prisma.user.findUnique({
+                where: { id: userId },
+                select: { role: true, isActive: true },
+            });
+            return {
+                exists: current !== null,
+                role: current?.role ?? null,
+                isActive: current?.isActive ?? null,
             };
-            connectedClients.targetApps.set(socket.id, appInfo);
-            socket.join('target-apps');
-            io.to('monitors').emit('target-app-connected', appInfo);
-        } else if (data.clientType === 'chat') {
-            // Identity comes from the verified token, never from the payload —
-            // `data.userId` is ignored precisely because a client controls it.
-            const user = socketUsers.get(socket.id);
-            if (!user) {
-                socket.emit('chat-error', { error: 'Authentication required for chat' });
-                return;
-            }
-            chatClients.set(socket.id, { userId: String(user.id) });
-            chatLimiters.set(socket.id, new RateLimiter(30, 10_000));
-            console.log('💬 Chat client registered:', user.id, 'via', socket.id);
-        }
+        },
+        monitors: connectedClients.monitors,
+        targetApps: connectedClients.targetApps,
+        chatClients,
+        chatLimiters,
     });
 
     /**
@@ -230,7 +161,8 @@ io.on('connection', (socket) => {
      * `chat-users` room and the *browser* filtered by roomId — which meant the
      * server had already handed every message to everyone.
      */
-    socket.on('chat-join', (data: { roomId?: unknown }) => {
+    onSafe(socket, 'chat-join', (payload) => {
+        const data = payload as { roomId?: unknown } | null | undefined;
         const user = socketUsers.get(socket.id);
         if (!user) {
             socket.emit('chat-error', { error: 'Authentication required for chat' });
@@ -271,7 +203,8 @@ io.on('connection', (socket) => {
     });
 
     // Real-time chat message relay, scoped to the conversation's participants.
-    socket.on('chat-message', (msg: Partial<ChatMessage>) => {
+    onSafe(socket, 'chat-message', (payload) => {
+        const msg = payload as Partial<ChatMessage> | null | undefined;
         const user = socketUsers.get(socket.id);
         if (!user) return;
 
@@ -299,7 +232,8 @@ io.on('connection', (socket) => {
     });
 
     // Typing indicator — same authorisation, same room scope.
-    socket.on('user-typing', (data: { roomId?: unknown }) => {
+    onSafe(socket, 'user-typing', (payload) => {
+        const data = payload as { roomId?: unknown } | null | undefined;
         const user = socketUsers.get(socket.id);
         if (!user) return;
 
@@ -307,30 +241,6 @@ io.on('connection', (socket) => {
         if (!room || !isParticipant(room, user.id)) return;
 
         socket.to(room.id).emit('user-typing', { roomId: room.id, userId: String(user.id) });
-    });
-
-    socket.on('console-logs', async (data: { logs: any[] }) => {
-        const logs = data.logs || [];
-        if (!logs.length) return;
-
-        // Only a socket that actually registered as a target-app may relay. An
-        // unregistered socket emitting this was previously accepted outright.
-        const appInfo = connectedClients.targetApps.get(socket.id);
-        if (!appInfo) return;
-
-        const enrichedLogs = logs.slice(0, MAX_RELAYED_LOGS).map((log) => ({
-            ...log, appName: appInfo.appName, receivedAt: new Date().toISOString(),
-        }));
-
-        // Relayed to the (now authenticated) monitors room for live viewing.
-        io.to('monitors').emit('console-logs', enrichedLogs);
-
-        // The `prisma.log.create` fan-out that used to live here is GONE. It was
-        // an unauthenticated, unbounded write into `logs` from any socket — the
-        // same hole G2 closed on the HTTP side by 410-ing
-        // `POST /api/console-logs/realtime`. Persistence has exactly one
-        // supported path now: `POST /api/ingest`, which is keyed, rate limited,
-        // size capped and project scoped. This channel is live view only.
     });
 
     socket.on('disconnect', () => {
@@ -348,12 +258,14 @@ io.on('connection', (socket) => {
 
 // ── WebSocket Server Start ───────────────────────────────────
 const WS_PORT = parseInt(process.env.WS_PORT || '8081');
-server.listen(WS_PORT, () => {
-    console.log(`🔌 WebSocket server listening on port ${WS_PORT}`);
-}).on('error', (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EADDRINUSE') console.warn(`⚠️ WebSocket port ${WS_PORT} is in use`);
-    else console.error('WebSocket server error:', err);
-});
+server
+    .listen(WS_PORT, () => {
+        console.log(`🔌 WebSocket server listening on port ${WS_PORT}`);
+    })
+    .on('error', (err: NodeJS.ErrnoException) => {
+        if (err.code === 'EADDRINUSE') console.warn(`⚠️ WebSocket port ${WS_PORT} is in use`);
+        else console.error('WebSocket server error:', err);
+    });
 
 app.get('/ws-endpoint', (_req: Request, res: Response) => res.status(200).send('WebSocket endpoint is running'));
 

@@ -40,7 +40,7 @@ postgres
 ```
 [รหัสผ่าน PostgreSQL ของคุณ] 
 
-123456789
+<your-password>
 ```
 รหัสผ่านที่คุณตั้งไว้สำหรับ PostgreSQL
 

@@ -4,10 +4,11 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${PG_USER:-postgres}
-      POSTGRES_PASSWORD: ${PG_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
       POSTGRES_DB: ${PG_DATABASE:-apexops_db}
+    # Loopback only: the API reaches the database over the compose network.
     ports:
-      - '${PG_PORT:-5432}:5432'
+      - '127.0.0.1:${PG_PORT:-5432}:5432'
     volumes:
       - db_data:/var/lib/postgresql/data
     healthcheck:
@@ -48,7 +49,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://${PG_USER:-postgres}:${PG_PASSWORD:-postgres}@db:5432/${PG_DATABASE:-apexops_db}?schema=public
+      DATABASE_URL: postgresql://${PG_USER:-postgres}:${PG_PASSWORD:?set PG_PASSWORD in .env}@db:5432/${PG_DATABASE:-apexops_db}?schema=public
 
   server:
     build:
@@ -64,7 +65,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
-      DATABASE_URL: postgresql://${PG_USER:-postgres}:${PG_PASSWORD:-postgres}@db:5432/${PG_DATABASE:-apexops_db}?schema=public
+      DATABASE_URL: postgresql://${PG_USER:-postgres}:${PG_PASSWORD:?set PG_PASSWORD in .env}@db:5432/${PG_DATABASE:-apexops_db}?schema=public
       JWT_SECRET: ${JWT_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
       JWT_EXPIRY: ${JWT_EXPIRY:-1h}
