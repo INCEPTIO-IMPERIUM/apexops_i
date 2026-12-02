@@ -33,8 +33,14 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
                 orderBy: { createdAt: 'desc' },
                 take: limit,
                 select: {
-                    id: true, kind: true, projectId: true, issueId: true,
-                    title: true, body: true, readAt: true, createdAt: true,
+                    id: true,
+                    kind: true,
+                    projectId: true,
+                    issueId: true,
+                    title: true,
+                    body: true,
+                    readAt: true,
+                    createdAt: true,
                 },
             }),
             // Always the *unread* count regardless of the filter — it drives the
@@ -65,7 +71,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         });
     } catch (err: any) {
         console.error('Error fetching notifications:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch notifications' });
+        res.status(500).json({ error: 'Failed to fetch notifications' });
     }
 });
 
@@ -80,7 +86,7 @@ router.post('/read-all', async (req: Request, res: Response): Promise<void> => {
         res.json({ marked: count });
     } catch (err: any) {
         console.error('Error marking notifications read:', err);
-        res.status(500).json({ error: err.message || 'Failed to mark read' });
+        res.status(500).json({ error: 'Failed to mark read' });
     }
 });
 
@@ -102,12 +108,15 @@ router.post('/:id/read', async (req: Request, res: Response): Promise<void> => {
         });
         if (count === 0) {
             const exists = await prisma.notification.count({ where: { id, userId: req.user!.id } });
-            if (!exists) { res.status(404).json({ error: 'Notification not found' }); return; }
+            if (!exists) {
+                res.status(404).json({ error: 'Notification not found' });
+                return;
+            }
         }
         res.json({ read: true });
     } catch (err: any) {
         console.error('Error marking notification read:', err);
-        res.status(500).json({ error: err.message || 'Failed to mark read' });
+        res.status(500).json({ error: 'Failed to mark read' });
     }
 });
 

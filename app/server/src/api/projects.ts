@@ -3,21 +3,9 @@ import prisma from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validate';
 import { generateUniqueIngestKey, generateUniqueSlug } from '../lib/projectKeys';
-import {
-    createProjectSchema,
-    updateProjectSchema,
-    listProjectsQuerySchema,
-    DEFAULT_CAPTURE_LEVELS,
-} from '../schemas/project.schema';
+import { createProjectSchema, updateProjectSchema, listProjectsQuerySchema, DEFAULT_CAPTURE_LEVELS } from '../schemas/project.schema';
 import { ProjectRole } from '@prisma/client';
-import {
-    asStringArray,
-    canAdminister,
-    isOwner,
-    projectSelect,
-    resolveMembership,
-    type ProjectRow,
-} from '../lib/projectAccess';
+import { asStringArray, canAdminister, isOwner, projectSelect, resolveMembership, type ProjectRow } from '../lib/projectAccess';
 import { isSafeWebhookTarget } from '../lib/webhook';
 import issuesRouter from './issues';
 import overviewRouter from './overview';
@@ -135,12 +123,12 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
                 formatProject(m.project, m.role, {
                     unresolvedIssues: unresolvedBy.get(m.project.id) ?? 0,
                     lastEventAt: lastEventBy.get(m.project.id)?.toISOString() ?? null,
-                })
-            )
+                }),
+            ),
         );
     } catch (err: any) {
         console.error('Error fetching projects:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch projects' });
+        res.status(500).json({ error: 'Failed to fetch projects' });
     }
 });
 
@@ -156,7 +144,10 @@ router.post('/', validate(createProjectSchema), async (req: Request, res: Respon
         let finalSlug: string;
         if (slug) {
             const clash = await prisma.project.findUnique({ where: { slug }, select: { id: true } });
-            if (clash) { res.status(409).json({ error: 'That slug is already in use' }); return; }
+            if (clash) {
+                res.status(409).json({ error: 'That slug is already in use' });
+                return;
+            }
             finalSlug = slug;
         } else {
             finalSlug = await generateUniqueSlug(name);
@@ -181,9 +172,12 @@ router.post('/', validate(createProjectSchema), async (req: Request, res: Respon
 
         res.status(201).json(formatProject(project, 'owner', { unresolvedIssues: 0, lastEventAt: null }));
     } catch (err: any) {
-        if (err.code === 'P2002') { res.status(409).json({ error: 'That slug is already in use' }); return; }
+        if (err.code === 'P2002') {
+            res.status(409).json({ error: 'That slug is already in use' });
+            return;
+        }
         console.error('Error creating project:', err);
-        res.status(500).json({ error: err.message || 'Failed to create project' });
+        res.status(500).json({ error: 'Failed to create project' });
     }
 });
 
@@ -191,7 +185,10 @@ router.post('/', validate(createProjectSchema), async (req: Request, res: Respon
 router.get('/:slug', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const [unresolvedIssues, lastEvent] = await Promise.all([
             prisma.issue.count({ where: { projectId: found.project.id, status: 'unresolved' } }),
@@ -206,11 +203,11 @@ router.get('/:slug', async (req: Request, res: Response): Promise<void> => {
             formatProject(found.project, found.role, {
                 unresolvedIssues,
                 lastEventAt: lastEvent?.createdAt.toISOString() ?? null,
-            })
+            }),
         );
     } catch (err: any) {
         console.error('Error fetching project:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch project' });
+        res.status(500).json({ error: 'Failed to fetch project' });
     }
 });
 
@@ -220,7 +217,10 @@ router.patch('/:slug', validate(updateProjectSchema), async (req: Request, res: 
 
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!canAdminister(found.role)) {
             res.status(403).json({ error: 'Only a project owner or admin can change settings' });
             return;
@@ -253,9 +253,12 @@ router.patch('/:slug', validate(updateProjectSchema), async (req: Request, res: 
 
         res.json(formatProject(project, found.role));
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Project not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         console.error('Error updating project:', err);
-        res.status(500).json({ error: err.message || 'Failed to update project' });
+        res.status(500).json({ error: 'Failed to update project' });
     }
 });
 
@@ -263,7 +266,10 @@ router.patch('/:slug', validate(updateProjectSchema), async (req: Request, res: 
 router.post('/:slug/rotate-key', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!canAdminister(found.role)) {
             res.status(403).json({ error: 'Only a project owner or admin can rotate the ingest key' });
             return;
@@ -284,9 +290,12 @@ router.post('/:slug/rotate-key', async (req: Request, res: Response): Promise<vo
             project: formatProject(project, found.role),
         });
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Project not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         console.error('Error rotating ingest key:', err);
-        res.status(500).json({ error: err.message || 'Failed to rotate ingest key' });
+        res.status(500).json({ error: 'Failed to rotate ingest key' });
     }
 });
 
@@ -294,7 +303,10 @@ router.post('/:slug/rotate-key', async (req: Request, res: Response): Promise<vo
 router.delete('/:slug', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         // Archiving hides a workspace and stops its ingest; unlike a settings
         // change, that is the owner's call alone.
         if (!isOwner(found.role)) {
@@ -310,9 +322,12 @@ router.delete('/:slug', async (req: Request, res: Response): Promise<void> => {
 
         res.json({ archived: true, project: formatProject(project, found.role) });
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Project not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         console.error('Error archiving project:', err);
-        res.status(500).json({ error: err.message || 'Failed to archive project' });
+        res.status(500).json({ error: 'Failed to archive project' });
     }
 });
 
@@ -330,7 +345,10 @@ router.delete('/:slug', async (req: Request, res: Response): Promise<void> => {
 router.get('/:slug/deletion-summary', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!isOwner(found.role)) {
             res.status(403).json({ error: 'Only the project owner can delete a project' });
             return;
@@ -354,7 +372,7 @@ router.get('/:slug/deletion-summary', async (req: Request, res: Response): Promi
         });
     } catch (err: any) {
         console.error('Error building deletion summary:', err);
-        res.status(500).json({ error: err.message || 'Failed to build deletion summary' });
+        res.status(500).json({ error: 'Failed to build deletion summary' });
     }
 });
 
@@ -381,7 +399,10 @@ router.get('/:slug/deletion-summary', async (req: Request, res: Response): Promi
 router.delete('/:slug/permanent', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!isOwner(found.role)) {
             res.status(403).json({ error: 'Only the project owner can delete a project' });
             return;
@@ -397,9 +418,12 @@ router.delete('/:slug/permanent', async (req: Request, res: Response): Promise<v
 
         res.json({ deleted: true, slug: found.project.slug, name: found.project.name });
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Project not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         console.error('Error deleting project:', err);
-        res.status(500).json({ error: err.message || 'Failed to delete project' });
+        res.status(500).json({ error: 'Failed to delete project' });
     }
 });
 
@@ -407,7 +431,10 @@ router.delete('/:slug/permanent', async (req: Request, res: Response): Promise<v
 router.post('/:slug/restore', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!isOwner(found.role)) {
             res.status(403).json({ error: 'Only the project owner can restore a project' });
             return;
@@ -421,9 +448,12 @@ router.post('/:slug/restore', async (req: Request, res: Response): Promise<void>
 
         res.json(formatProject(project, found.role));
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Project not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         console.error('Error restoring project:', err);
-        res.status(500).json({ error: err.message || 'Failed to restore project' });
+        res.status(500).json({ error: 'Failed to restore project' });
     }
 });
 

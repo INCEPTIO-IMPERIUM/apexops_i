@@ -56,8 +56,7 @@ const handleBodyErrors = (err: any, _req: Request, res: Response, next: NextFunc
 };
 
 /** A single path segment. Rejects traversal and directories outright. */
-const isSafeFileName = (name: string): boolean =>
-    /^[\w.\-+@]{1,255}$/.test(name) && !name.includes('..');
+const isSafeFileName = (name: string): boolean => /^[\w.\-+@]{1,255}$/.test(name) && !name.includes('..');
 
 /**
  * Is this actually a source map?
@@ -70,103 +69,99 @@ const isSafeFileName = (name: string): boolean =>
 const looksLikeSourceMap = (body: unknown): body is Record<string, unknown> => {
     if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
     const m = body as Record<string, unknown>;
-    return (
-        (m.version === 3 || m.version === '3') &&
-        Array.isArray(m.sources) &&
-        typeof m.mappings === 'string'
-    );
+    return (m.version === 3 || m.version === '3') && Array.isArray(m.sources) && typeof m.mappings === 'string';
 };
 
-const asString = (v: unknown): string | null =>
-    typeof v === 'string' && v.trim() ? v.trim() : null;
+const asString = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 
 // ── POST /:slug/sourcemaps ───────────────────────────────────
-router.post(
-    '/:slug/sourcemaps',
-    mapBodyParser,
-    handleBodyErrors,
-    async (req: Request, res: Response): Promise<void> => {
-        try {
-            const found = await resolveMembership(req.params.slug, req.user!.id);
-            if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
-            // A `member` overwriting the map for a release would silently corrupt
-            // every stack trace the whole team reads. Same bar as rotate-key.
-            if (!canAdminister(found.role)) {
-                res.status(403).json({ error: 'Only a project owner or admin can upload source maps' });
-                return;
-            }
-
-            const release = asString(req.query.release);
-            const file = asString(req.query.file);
-            if (!release || !file) {
-                res.status(400).json({
-                    error: 'Both `release` and `file` query parameters are required. A map with no release can never be matched to a stack frame.',
-                });
-                return;
-            }
-            if (!isSafeFileName(file)) {
-                res.status(400).json({ error: '`file` must be a bare file name, e.g. index-BwlN_KfP.js' });
-                return;
-            }
-            if (!looksLikeSourceMap(req.body)) {
-                res.status(400).json({
-                    error: 'That is not a source map. Expected a v3 map with `sources` and `mappings` — upload the .map file itself, not the bundle.',
-                });
-                return;
-            }
-
-            // Re-serialized rather than kept as the raw request text: it has
-            // already been parsed and validated, and this guarantees what is
-            // stored is exactly what will be re-parsed at read time.
-            const content = JSON.stringify(req.body);
-            const size = Buffer.byteLength(content, 'utf8');
-
-            const existing = await prisma.sourceMap.findUnique({
-                where: { projectId_release_fileName: { projectId: found.project.id, release, fileName: file } },
-                select: { id: true },
-            });
-
-            const row = await prisma.sourceMap.upsert({
-                where: { projectId_release_fileName: { projectId: found.project.id, release, fileName: file } },
-                create: {
-                    projectId: found.project.id,
-                    release,
-                    fileName: file,
-                    content,
-                    size,
-                    uploadedById: req.user!.id,
-                },
-                update: { content, size, uploadedById: req.user!.id },
-                select: { id: true, release: true, fileName: true, size: true, createdAt: true, updatedAt: true },
-            });
-
-            // The row id survives an overwrite, so a cached consumer would go on
-            // serving the previous deploy's mappings until eviction.
-            if (existing) invalidateSourceMap(existing.id);
-
-            res.status(existing ? 200 : 201).json({
-                sourceMap: {
-                    id: row.id,
-                    release: row.release,
-                    fileName: row.fileName,
-                    size: row.size,
-                    createdAt: row.createdAt.toISOString(),
-                    updatedAt: row.updatedAt.toISOString(),
-                },
-                replaced: !!existing,
-            });
-        } catch (err: any) {
-            console.error('Error uploading source map:', err);
-            res.status(500).json({ error: err.message || 'Failed to upload source map' });
+router.post('/:slug/sourcemaps', mapBodyParser, handleBodyErrors, async (req: Request, res: Response): Promise<void> => {
+    try {
+        const found = await resolveMembership(req.params.slug, req.user!.id);
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
         }
+        // A `member` overwriting the map for a release would silently corrupt
+        // every stack trace the whole team reads. Same bar as rotate-key.
+        if (!canAdminister(found.role)) {
+            res.status(403).json({ error: 'Only a project owner or admin can upload source maps' });
+            return;
+        }
+
+        const release = asString(req.query.release);
+        const file = asString(req.query.file);
+        if (!release || !file) {
+            res.status(400).json({
+                error: 'Both `release` and `file` query parameters are required. A map with no release can never be matched to a stack frame.',
+            });
+            return;
+        }
+        if (!isSafeFileName(file)) {
+            res.status(400).json({ error: '`file` must be a bare file name, e.g. index-BwlN_KfP.js' });
+            return;
+        }
+        if (!looksLikeSourceMap(req.body)) {
+            res.status(400).json({
+                error: 'That is not a source map. Expected a v3 map with `sources` and `mappings` — upload the .map file itself, not the bundle.',
+            });
+            return;
+        }
+
+        // Re-serialized rather than kept as the raw request text: it has
+        // already been parsed and validated, and this guarantees what is
+        // stored is exactly what will be re-parsed at read time.
+        const content = JSON.stringify(req.body);
+        const size = Buffer.byteLength(content, 'utf8');
+
+        const existing = await prisma.sourceMap.findUnique({
+            where: { projectId_release_fileName: { projectId: found.project.id, release, fileName: file } },
+            select: { id: true },
+        });
+
+        const row = await prisma.sourceMap.upsert({
+            where: { projectId_release_fileName: { projectId: found.project.id, release, fileName: file } },
+            create: {
+                projectId: found.project.id,
+                release,
+                fileName: file,
+                content,
+                size,
+                uploadedById: req.user!.id,
+            },
+            update: { content, size, uploadedById: req.user!.id },
+            select: { id: true, release: true, fileName: true, size: true, createdAt: true, updatedAt: true },
+        });
+
+        // The row id survives an overwrite, so a cached consumer would go on
+        // serving the previous deploy's mappings until eviction.
+        if (existing) invalidateSourceMap(existing.id);
+
+        res.status(existing ? 200 : 201).json({
+            sourceMap: {
+                id: row.id,
+                release: row.release,
+                fileName: row.fileName,
+                size: row.size,
+                createdAt: row.createdAt.toISOString(),
+                updatedAt: row.updatedAt.toISOString(),
+            },
+            replaced: !!existing,
+        });
+    } catch (err: any) {
+        console.error('Error uploading source map:', err);
+        res.status(500).json({ error: 'Failed to upload source map' });
     }
-);
+});
 
 // ── GET /:slug/sourcemaps ────────────────────────────────────
 router.get('/:slug/sourcemaps', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!canAdminister(found.role)) {
             res.status(403).json({ error: 'Only a project owner or admin can manage source maps' });
             return;
@@ -195,9 +190,7 @@ router.get('/:slug/sourcemaps', async (req: Request, res: Response): Promise<voi
                 release: m.release,
                 fileName: m.fileName,
                 size: m.size,
-                uploadedBy: m.uploadedBy
-                    ? [m.uploadedBy.firstName, m.uploadedBy.lastName].filter(Boolean).join(' ').trim()
-                    : null,
+                uploadedBy: m.uploadedBy ? [m.uploadedBy.firstName, m.uploadedBy.lastName].filter(Boolean).join(' ').trim() : null,
                 createdAt: m.createdAt.toISOString(),
                 updatedAt: m.updatedAt.toISOString(),
             })),
@@ -206,7 +199,7 @@ router.get('/:slug/sourcemaps', async (req: Request, res: Response): Promise<voi
         });
     } catch (err: any) {
         console.error('Error listing source maps:', err);
-        res.status(500).json({ error: err.message || 'Failed to list source maps' });
+        res.status(500).json({ error: 'Failed to list source maps' });
     }
 });
 
@@ -214,14 +207,20 @@ router.get('/:slug/sourcemaps', async (req: Request, res: Response): Promise<voi
 router.delete('/:slug/sourcemaps/:id', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
         if (!canAdminister(found.role)) {
             res.status(403).json({ error: 'Only a project owner or admin can delete source maps' });
             return;
         }
 
         const id = Number(req.params.id);
-        if (!Number.isInteger(id) || id <= 0) { res.status(404).json({ error: 'Source map not found' }); return; }
+        if (!Number.isInteger(id) || id <= 0) {
+            res.status(404).json({ error: 'Source map not found' });
+            return;
+        }
 
         // Scoped by projectId, not addressed by bare id: a map id from another
         // project must 404 here rather than be deletable by anyone who can
@@ -229,13 +228,16 @@ router.delete('/:slug/sourcemaps/:id', async (req: Request, res: Response): Prom
         const { count } = await prisma.sourceMap.deleteMany({
             where: { id, projectId: found.project.id },
         });
-        if (!count) { res.status(404).json({ error: 'Source map not found' }); return; }
+        if (!count) {
+            res.status(404).json({ error: 'Source map not found' });
+            return;
+        }
 
         invalidateSourceMap(id);
         res.json({ deleted: true, id });
     } catch (err: any) {
         console.error('Error deleting source map:', err);
-        res.status(500).json({ error: err.message || 'Failed to delete source map' });
+        res.status(500).json({ error: 'Failed to delete source map' });
     }
 });
 
@@ -253,12 +255,13 @@ router.delete('/:slug/sourcemaps/:id', async (req: Request, res: Response): Prom
 router.get('/:slug/releases', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         // `COUNT(*)` comes back as `bigint`, which JSON.stringify throws on.
-        const rows = await prisma.$queryRaw<
-            { release: string; events: bigint; first_seen: Date; last_seen: Date }[]
-        >`
+        const rows = await prisma.$queryRaw<{ release: string; events: bigint; first_seen: Date; last_seen: Date }[]>`
             SELECT "release",
                    COUNT(*)            AS events,
                    MIN("created_at")   AS first_seen,
@@ -300,7 +303,7 @@ router.get('/:slug/releases', async (req: Request, res: Response): Promise<void>
         });
     } catch (err: any) {
         console.error('Error listing releases:', err);
-        res.status(500).json({ error: err.message || 'Failed to list releases' });
+        res.status(500).json({ error: 'Failed to list releases' });
     }
 });
 

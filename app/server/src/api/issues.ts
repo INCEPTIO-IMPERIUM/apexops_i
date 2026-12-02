@@ -5,12 +5,7 @@ import { isProjectMember, resolveMembership } from '../lib/projectAccess';
 import { emitToRoom } from '../lib/realtime';
 import { buildIssueFrame, projectRoom } from '../lib/issueStream';
 import { symbolicate } from '../lib/sourcemaps';
-import {
-    listIssuesQuerySchema,
-    updateIssueSchema,
-    promoteIssueSchema,
-    issueDetailQuerySchema,
-} from '../schemas/issue.schema';
+import { listIssuesQuerySchema, updateIssueSchema, promoteIssueSchema, issueDetailQuerySchema } from '../schemas/issue.schema';
 import { eventVolumeByIssue } from '../lib/eventAnalytics';
 import { browserFromUserAgent, osFromUserAgent, tally } from '../lib/userAgent';
 import { Prisma, TicketPriority } from '@prisma/client';
@@ -55,13 +50,17 @@ type IssueRow = Prisma.IssueGetPayload<{ select: typeof issueSelect }>;
  */
 const pushIssueChange = (projectId: number, issue: IssueRow): void => {
     try {
-        emitToRoom(projectRoom(projectId), 'issue-activity', buildIssueFrame({
-            projectId,
-            fingerprint: issue.fingerprint,
-            level: issue.level,
-            issue,
-            isNew: false,
-        }));
+        emitToRoom(
+            projectRoom(projectId),
+            'issue-activity',
+            buildIssueFrame({
+                projectId,
+                fingerprint: issue.fingerprint,
+                level: issue.level,
+                issue,
+                isNew: false,
+            }),
+        );
     } catch (err) {
         console.error('issue activity emit failed:', err);
     }
@@ -119,8 +118,7 @@ const formatEvent = (e: {
 });
 
 /** An `error` deserves a higher default than a `warn` that happens to be noisy. */
-const priorityForLevel = (level: string): TicketPriority =>
-    level === 'error' ? 'high' : level === 'warn' ? 'medium' : 'low';
+const priorityForLevel = (level: string): TicketPriority => (level === 'error' ? 'high' : level === 'warn' ? 'medium' : 'low');
 
 /**
  * The occurrence histogram lives in `lib/eventAnalytics.ts` so the project
@@ -148,7 +146,10 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const { level, status, q, since, sort, direction, limit, offset } = parsed.data;
 
@@ -158,10 +159,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
             ...(status && { status }),
             ...(since && { lastSeen: { gte: new Date(Date.now() - since * 3600_000) } }),
             ...(q && {
-                OR: [
-                    { title: { contains: q, mode: 'insensitive' } },
-                    { culprit: { contains: q, mode: 'insensitive' } },
-                ],
+                OR: [{ title: { contains: q, mode: 'insensitive' } }, { culprit: { contains: q, mode: 'insensitive' } }],
             }),
         };
 
@@ -181,7 +179,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         res.json({ issues: rows.map(formatIssue), total, limit, offset });
     } catch (err: any) {
         console.error('Error fetching issues:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch issues' });
+        res.status(500).json({ error: 'Failed to fetch issues' });
     }
 });
 
@@ -190,7 +188,10 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.get('/stats', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const projectId = found.project.id;
         const dayAgo = new Date(Date.now() - 24 * 3600_000);
@@ -224,14 +225,17 @@ router.get('/stats', async (req: Request, res: Response): Promise<void> => {
         });
     } catch (err: any) {
         console.error('Error fetching issue stats:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch issue stats' });
+        res.status(500).json({ error: 'Failed to fetch issue stats' });
     }
 });
 
 // ── GET /:id ─────────────────────────────────────────────────
 router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     const issueId = parseId(req.params.id);
-    if (issueId === null) { res.status(404).json({ error: 'Issue not found' }); return; }
+    if (issueId === null) {
+        res.status(404).json({ error: 'Issue not found' });
+        return;
+    }
 
     const parsed = issueDetailQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -242,7 +246,10 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
 
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const issue = await prisma.issue.findFirst({
             // Scoped by projectId as well as id: without it, a member of project A
@@ -250,7 +257,10 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
             where: { id: issueId, projectId: found.project.id },
             select: issueSelect,
         });
-        if (!issue) { res.status(404).json({ error: 'Issue not found' }); return; }
+        if (!issue) {
+            res.status(404).json({ error: 'Issue not found' });
+            return;
+        }
 
         const [events, timeline, breakdownRows] = await Promise.all([
             prisma.event.findMany({
@@ -258,8 +268,15 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
                 orderBy: { createdAt: 'desc' },
                 take: 10,
                 select: {
-                    id: true, level: true, message: true, stack: true, url: true,
-                    userAgent: true, release: true, context: true, createdAt: true,
+                    id: true,
+                    level: true,
+                    message: true,
+                    stack: true,
+                    url: true,
+                    userAgent: true,
+                    release: true,
+                    context: true,
+                    createdAt: true,
                 },
             }),
             eventVolumeByIssue(issue.id, range),
@@ -288,9 +305,7 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
         // returns at least the raw frames. This endpoint is what people open
         // during an incident.
         const latest = events.length ? events[0] : null;
-        const symbolication = latest
-            ? await symbolicate(found.project.id, latest.release, latest.stack)
-            : null;
+        const symbolication = latest ? await symbolicate(found.project.id, latest.release, latest.stack) : null;
 
         res.json({
             ...formatIssue(issue),
@@ -313,32 +328,39 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
             breakdown: {
                 browsers: tally(breakdownRows.map((e) => browserFromUserAgent(e.userAgent))),
                 os: tally(breakdownRows.map((e) => osFromUserAgent(e.userAgent))),
-                releases: tally(
-                    breakdownRows.map((e) => e.release ?? 'unknown')
-                ),
+                releases: tally(breakdownRows.map((e) => e.release ?? 'unknown')),
                 sampledFrom: breakdownRows.length,
             },
         });
     } catch (err: any) {
         console.error('Error fetching issue:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch issue' });
+        res.status(500).json({ error: 'Failed to fetch issue' });
     }
 });
 
 // ── PATCH /:id ───────────────────────────────────────────────
 router.patch('/:id', validate(updateIssueSchema), async (req: Request, res: Response): Promise<void> => {
     const issueId = parseId(req.params.id);
-    if (issueId === null) { res.status(404).json({ error: 'Issue not found' }); return; }
+    if (issueId === null) {
+        res.status(404).json({ error: 'Issue not found' });
+        return;
+    }
 
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const existing = await prisma.issue.findFirst({
             where: { id: issueId, projectId: found.project.id },
             select: { id: true, status: true },
         });
-        if (!existing) { res.status(404).json({ error: 'Issue not found' }); return; }
+        if (!existing) {
+            res.status(404).json({ error: 'Issue not found' });
+            return;
+        }
 
         const next = req.body.status as typeof existing.status;
 
@@ -375,24 +397,33 @@ router.patch('/:id', validate(updateIssueSchema), async (req: Request, res: Resp
         pushIssueChange(found.project.id, issue);
     } catch (err: any) {
         console.error('Error updating issue:', err);
-        res.status(500).json({ error: err.message || 'Failed to update issue' });
+        res.status(500).json({ error: 'Failed to update issue' });
     }
 });
 
 // ── POST /:id/ticket — promote to tracked work ───────────────
 router.post('/:id/ticket', validate(promoteIssueSchema), async (req: Request, res: Response): Promise<void> => {
     const issueId = parseId(req.params.id);
-    if (issueId === null) { res.status(404).json({ error: 'Issue not found' }); return; }
+    if (issueId === null) {
+        res.status(404).json({ error: 'Issue not found' });
+        return;
+    }
 
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const issue = await prisma.issue.findFirst({
             where: { id: issueId, projectId: found.project.id },
             select: issueSelect,
         });
-        if (!issue) { res.status(404).json({ error: 'Issue not found' }); return; }
+        if (!issue) {
+            res.status(404).json({ error: 'Issue not found' });
+            return;
+        }
 
         // `Issue.ticketId` is unique, so a second promote would throw P2002 on the
         // link. Answering 409 with the existing id lets the UI navigate to the
@@ -470,7 +501,7 @@ router.post('/:id/ticket', validate(promoteIssueSchema), async (req: Request, re
             return;
         }
         console.error('Error promoting issue:', err);
-        res.status(500).json({ error: err.message || 'Failed to promote issue' });
+        res.status(500).json({ error: 'Failed to promote issue' });
     }
 });
 

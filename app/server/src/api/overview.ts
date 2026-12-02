@@ -1,15 +1,7 @@
 import express, { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { resolveMembership } from '../lib/projectAccess';
-import {
-    eventVolumeByProject,
-    eventVolumeByProjects,
-    issueStatusCounts,
-    regressionCount,
-    releaseMarkers,
-    windowFor,
-    type Range,
-} from '../lib/eventAnalytics';
+import { eventVolumeByProject, eventVolumeByProjects, issueStatusCounts, regressionCount, releaseMarkers, windowFor, type Range } from '../lib/eventAnalytics';
 
 /**
  * Overview surfaces, mounted under `/api/projects` by `api/projects.ts`.
@@ -26,8 +18,7 @@ import {
 const router = express.Router({ mergeParams: true });
 
 const RANGES: Range[] = ['24h', '7d', '30d'];
-const parseRange = (raw: unknown): Range =>
-    typeof raw === 'string' && (RANGES as string[]).includes(raw) ? (raw as Range) : '24h';
+const parseRange = (raw: unknown): Range => (typeof raw === 'string' && (RANGES as string[]).includes(raw) ? (raw as Range) : '24h');
 
 // ── GET /rollup ──────────────────────────────────────────────
 /**
@@ -63,50 +54,48 @@ router.get('/rollup', async (req: Request, res: Response): Promise<void> => {
             return;
         }
 
-        const [unresolvedRows, eventRows, lastEventRows, regressionRows, newIssueRows, seriesBy] =
-            await Promise.all([
-                prisma.issue.groupBy({
-                    by: ['projectId'],
-                    where: { projectId: { in: projectIds }, status: 'unresolved' },
-                    _count: { _all: true },
-                }),
-                prisma.event.groupBy({
-                    by: ['projectId'],
-                    where: { projectId: { in: projectIds }, createdAt: { gte: w.since } },
-                    _count: { _all: true },
-                }),
-                prisma.event.groupBy({
-                    by: ['projectId'],
-                    where: { projectId: { in: projectIds } },
-                    _max: { createdAt: true },
-                }),
-                prisma.issueStatusChange.groupBy({
-                    by: ['projectId'],
-                    where: {
-                        projectId: { in: projectIds },
-                        reason: 'regression',
-                        createdAt: { gte: w.since },
-                    },
-                    _count: { _all: true },
-                }),
-                prisma.issue.groupBy({
-                    by: ['projectId'],
-                    where: { projectId: { in: projectIds }, firstSeen: { gte: w.since } },
-                    _count: { _all: true },
-                }),
-                /**
-                 * Per-project event histogram, one query for all of them.
-                 *
-                 * The scalars above answer *how much*; this answers *when*, which is
-                 * what the dashboard's heatmap and sparklines are drawn from. Without
-                 * it those charts would have to be inferred from totals — a shape that
-                 * looks like a measurement without being one.
-                 */
-                eventVolumeByProjects(projectIds, range),
-            ]);
+        const [unresolvedRows, eventRows, lastEventRows, regressionRows, newIssueRows, seriesBy] = await Promise.all([
+            prisma.issue.groupBy({
+                by: ['projectId'],
+                where: { projectId: { in: projectIds }, status: 'unresolved' },
+                _count: { _all: true },
+            }),
+            prisma.event.groupBy({
+                by: ['projectId'],
+                where: { projectId: { in: projectIds }, createdAt: { gte: w.since } },
+                _count: { _all: true },
+            }),
+            prisma.event.groupBy({
+                by: ['projectId'],
+                where: { projectId: { in: projectIds } },
+                _max: { createdAt: true },
+            }),
+            prisma.issueStatusChange.groupBy({
+                by: ['projectId'],
+                where: {
+                    projectId: { in: projectIds },
+                    reason: 'regression',
+                    createdAt: { gte: w.since },
+                },
+                _count: { _all: true },
+            }),
+            prisma.issue.groupBy({
+                by: ['projectId'],
+                where: { projectId: { in: projectIds }, firstSeen: { gte: w.since } },
+                _count: { _all: true },
+            }),
+            /**
+             * Per-project event histogram, one query for all of them.
+             *
+             * The scalars above answer *how much*; this answers *when*, which is
+             * what the dashboard's heatmap and sparklines are drawn from. Without
+             * it those charts would have to be inferred from totals — a shape that
+             * looks like a measurement without being one.
+             */
+            eventVolumeByProjects(projectIds, range),
+        ]);
 
-        const byId = <T extends { projectId: number }>(rows: T[]) =>
-            new Map(rows.map((r) => [r.projectId, r]));
+        const byId = <T extends { projectId: number }>(rows: T[]) => new Map(rows.map((r) => [r.projectId, r]));
         const unresolvedBy = byId(unresolvedRows);
         const eventsBy = byId(eventRows);
         const lastBy = byId(lastEventRows);
@@ -138,13 +127,7 @@ router.get('/rollup', async (req: Request, res: Response): Promise<void> => {
          * A project with one regression outranks a quiet project with fifty stale
          * unresolved issues, which is the judgement a human on-call would make.
          */
-        projects.sort(
-            (a, b) =>
-                b.regressions - a.regressions ||
-                b.unresolved - a.unresolved ||
-                b.events - a.events ||
-                a.name.localeCompare(b.name)
-        );
+        projects.sort((a, b) => b.regressions - a.regressions || b.unresolved - a.unresolved || b.events - a.events || a.name.localeCompare(b.name));
 
         res.json({
             range,
@@ -161,7 +144,7 @@ router.get('/rollup', async (req: Request, res: Response): Promise<void> => {
         });
     } catch (err: any) {
         console.error('Error building rollup:', err);
-        res.status(500).json({ error: err.message || 'Failed to build rollup' });
+        res.status(500).json({ error: 'Failed to build rollup' });
     }
 });
 
@@ -169,47 +152,61 @@ router.get('/rollup', async (req: Request, res: Response): Promise<void> => {
 router.get('/:slug/overview', async (req: Request, res: Response): Promise<void> => {
     try {
         const found = await resolveMembership(req.params.slug, req.user!.id);
-        if (!found) { res.status(404).json({ error: 'Project not found' }); return; }
+        if (!found) {
+            res.status(404).json({ error: 'Project not found' });
+            return;
+        }
 
         const range = parseRange(req.query.range);
         const w = windowFor(range);
         const projectId = found.project.id;
 
-        const [volume, markers, statuses, regressions, newIssues, eventsInWindow, topIssues, lastEvent, regressedIssues, openTickets] =
-            await Promise.all([
-                eventVolumeByProject(projectId, range),
-                releaseMarkers(projectId, range),
-                issueStatusCounts({ projectId }),
-                regressionCount(projectId, range),
-                prisma.issue.count({ where: { projectId, firstSeen: { gte: w.since } } }),
-                prisma.event.count({ where: { projectId, createdAt: { gte: w.since } } }),
-                prisma.issue.findMany({
-                    where: { projectId, status: 'unresolved' },
-                    orderBy: [{ count: 'desc' }],
-                    take: 5,
-                    select: {
-                        id: true, title: true, culprit: true, level: true, count: true,
-                        lastSeen: true, reopenCount: true, ticketId: true,
-                    },
-                }),
-                prisma.event.findFirst({
-                    where: { projectId },
-                    orderBy: { createdAt: 'desc' },
-                    select: { createdAt: true },
-                }),
-                // The regressions themselves, not just the count — a number you
-                // cannot click is a number you cannot act on.
-                prisma.issue.findMany({
-                    where: { projectId, reopenCount: { gt: 0 }, lastReopenedAt: { gte: w.since } },
-                    orderBy: { lastReopenedAt: 'desc' },
-                    take: 5,
-                    select: {
-                        id: true, title: true, culprit: true, level: true, count: true,
-                        reopenCount: true, lastReopenedAt: true, status: true,
-                    },
-                }),
-                prisma.ticket.count({ where: { projectId, archivedAt: null, status: { in: ['open', 'in_progress'] } } }),
-            ]);
+        const [volume, markers, statuses, regressions, newIssues, eventsInWindow, topIssues, lastEvent, regressedIssues, openTickets] = await Promise.all([
+            eventVolumeByProject(projectId, range),
+            releaseMarkers(projectId, range),
+            issueStatusCounts({ projectId }),
+            regressionCount(projectId, range),
+            prisma.issue.count({ where: { projectId, firstSeen: { gte: w.since } } }),
+            prisma.event.count({ where: { projectId, createdAt: { gte: w.since } } }),
+            prisma.issue.findMany({
+                where: { projectId, status: 'unresolved' },
+                orderBy: [{ count: 'desc' }],
+                take: 5,
+                select: {
+                    id: true,
+                    title: true,
+                    culprit: true,
+                    level: true,
+                    count: true,
+                    lastSeen: true,
+                    reopenCount: true,
+                    ticketId: true,
+                },
+            }),
+            prisma.event.findFirst({
+                where: { projectId },
+                orderBy: { createdAt: 'desc' },
+                select: { createdAt: true },
+            }),
+            // The regressions themselves, not just the count — a number you
+            // cannot click is a number you cannot act on.
+            prisma.issue.findMany({
+                where: { projectId, reopenCount: { gt: 0 }, lastReopenedAt: { gte: w.since } },
+                orderBy: { lastReopenedAt: 'desc' },
+                take: 5,
+                select: {
+                    id: true,
+                    title: true,
+                    culprit: true,
+                    level: true,
+                    count: true,
+                    reopenCount: true,
+                    lastReopenedAt: true,
+                    status: true,
+                },
+            }),
+            prisma.ticket.count({ where: { projectId, archivedAt: null, status: { in: ['open', 'in_progress'] } } }),
+        ]);
 
         res.json({
             project: { id: projectId, name: found.project.name, slug: found.project.slug, role: found.role },
@@ -242,7 +239,7 @@ router.get('/:slug/overview', async (req: Request, res: Response): Promise<void>
         });
     } catch (err: any) {
         console.error('Error building project overview:', err);
-        res.status(500).json({ error: err.message || 'Failed to build overview' });
+        res.status(500).json({ error: 'Failed to build overview' });
     }
 });
 

@@ -1,9 +1,17 @@
 import express, { Request, Response } from 'express';
 import prisma from '../lib/prisma';
-import { authenticate } from '../middleware/auth';
+import { authenticate, authorize } from '../middleware/auth';
 import { Prisma } from '@prisma/client';
 
 const router = express.Router();
+
+/**
+ * Admin only, like the `monitors` socket room it is the companion of. Until
+ * 2026-12 any signed-in user could open a session for any URL and then
+ * `POST /clear/:id`, which deletes every log whose `source` equals that URL: a
+ * way around the admin-only log deletion in `api/logs.ts`.
+ */
+router.use(authenticate, authorize('admin'));
 
 interface SessionData {
     url: string;
@@ -18,9 +26,11 @@ interface SessionData {
 export const activeSessions = new Map<string, SessionData>();
 
 // ── GET /sessions ────────────────────────────────────────────
-router.get('/sessions', authenticate, async (_req: Request, res: Response): Promise<void> => {
+router.get('/sessions', async (req: Request, res: Response): Promise<void> => {
     try {
-        const sessions = Array.from(activeSessions.entries()).map(([id, data]) => ({ sessionId: id, ...data }));
+        const sessions = Array.from(activeSessions.entries())
+            .filter(([, data]) => data.userId === req.user!.id)
+            .map(([id, data]) => ({ sessionId: id, ...data }));
         res.json({ total: sessions.length, sessions });
     } catch (err) {
         console.error('Error getting sessions:', err);
@@ -29,16 +39,28 @@ router.get('/sessions', authenticate, async (_req: Request, res: Response): Prom
 });
 
 // ── POST /sessions ───────────────────────────────────────────
-router.post('/sessions', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.post('/sessions', async (req: Request, res: Response): Promise<void> => {
     try {
         const { url, appName } = req.body;
-        if (!url) { res.status(400).json({ error: 'URL is required' }); return; }
-        try { new URL(url); } catch { res.status(400).json({ error: 'Invalid URL format' }); return; }
+        if (!url) {
+            res.status(400).json({ error: 'URL is required' });
+            return;
+        }
+        try {
+            new URL(url);
+        } catch {
+            res.status(400).json({ error: 'Invalid URL format' });
+            return;
+        }
 
         const sessionId = `session-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
         activeSessions.set(sessionId, {
-            url, appName: appName || url, userId: req.user!.id,
-            startedAt: new Date().toISOString(), logCount: 0, status: 'active',
+            url,
+            appName: appName || url,
+            userId: req.user!.id,
+            startedAt: new Date().toISOString(),
+            logCount: 0,
+            status: 'active',
         });
 
         res.status(201).json({ sessionId, url, appName: appName || url, startedAt: new Date().toISOString() });
@@ -49,12 +71,18 @@ router.post('/sessions', authenticate, async (req: Request, res: Response): Prom
 });
 
 // ── DELETE /sessions/:sessionId ──────────────────────────────
-router.delete('/sessions/:sessionId', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.delete('/sessions/:sessionId', async (req: Request, res: Response): Promise<void> => {
     try {
         const sessionId = req.params.sessionId as string;
-        if (!activeSessions.has(sessionId)) { res.status(404).json({ error: 'Session not found' }); return; }
+        if (!activeSessions.has(sessionId)) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
         const session = activeSessions.get(sessionId)!;
-        if (session.userId !== req.user!.id) { res.status(403).json({ error: 'Unauthorized' }); return; }
+        if (session.userId !== req.user!.id) {
+            res.status(403).json({ error: 'Unauthorized' });
+            return;
+        }
         activeSessions.delete(sessionId);
         res.json({ message: 'Session stopped', sessionId, logCount: session.logCount });
     } catch (err) {
@@ -64,14 +92,21 @@ router.delete('/sessions/:sessionId', authenticate, async (req: Request, res: Re
 });
 
 // ── GET /logs/:sessionId ─────────────────────────────────────
-router.get('/logs/:sessionId', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.get('/logs/:sessionId', async (req: Request, res: Response): Promise<void> => {
     try {
         const sessionId = req.params.sessionId as string;
         const level = req.query.level as string | undefined;
         const limit = (req.query.limit as string) || '100';
         const offset = (req.query.offset as string) || '0';
-        if (!activeSessions.has(sessionId)) { res.status(404).json({ error: 'Session not found' }); return; }
+        if (!activeSessions.has(sessionId)) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
         const session = activeSessions.get(sessionId)!;
+        if (session.userId !== req.user!.id) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
 
         const where: Prisma.LogWhereInput = { source: session.url };
         if (level) where.level = level;
@@ -84,10 +119,15 @@ router.get('/logs/:sessionId', authenticate, async (req: Request, res: Response)
         });
 
         res.json({
-            sessionId, total: logs.length,
+            sessionId,
+            total: logs.length,
             logs: logs.map((r) => ({
-                id: r.id.toString(), timestamp: r.createdAt.toISOString(),
-                level: r.level, message: r.message, source: r.source, stack: r.stack || undefined,
+                id: r.id.toString(),
+                timestamp: r.createdAt.toISOString(),
+                level: r.level,
+                message: r.message,
+                source: r.source,
+                stack: r.stack || undefined,
             })),
         });
     } catch (err) {
@@ -97,11 +137,18 @@ router.get('/logs/:sessionId', authenticate, async (req: Request, res: Response)
 });
 
 // ── GET /stats/:sessionId ────────────────────────────────────
-router.get('/stats/:sessionId', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.get('/stats/:sessionId', async (req: Request, res: Response): Promise<void> => {
     try {
         const sessionId = req.params.sessionId as string;
-        if (!activeSessions.has(sessionId)) { res.status(404).json({ error: 'Session not found' }); return; }
+        if (!activeSessions.has(sessionId)) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
         const session = activeSessions.get(sessionId)!;
+        if (session.userId !== req.user!.id) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
 
         const [total, errors, warnings, info] = await Promise.all([
             prisma.log.count({ where: { source: session.url } }),
@@ -114,7 +161,9 @@ router.get('/stats/:sessionId', authenticate, async (req: Request, res: Response
         const lastLog = await prisma.log.findFirst({ where: { source: session.url }, orderBy: { createdAt: 'desc' } });
 
         res.json({
-            sessionId, url: session.url, startedAt: session.startedAt,
+            sessionId,
+            url: session.url,
+            startedAt: session.startedAt,
             stats: { total, errors, warnings, info, firstLog: firstLog?.createdAt, lastLog: lastLog?.createdAt },
         });
     } catch (err) {
@@ -124,12 +173,18 @@ router.get('/stats/:sessionId', authenticate, async (req: Request, res: Response
 });
 
 // ── POST /clear/:sessionId ──────────────────────────────────
-router.post('/clear/:sessionId', authenticate, async (req: Request, res: Response): Promise<void> => {
+router.post('/clear/:sessionId', async (req: Request, res: Response): Promise<void> => {
     try {
         const sessionId = req.params.sessionId as string;
-        if (!activeSessions.has(sessionId)) { res.status(404).json({ error: 'Session not found' }); return; }
+        if (!activeSessions.has(sessionId)) {
+            res.status(404).json({ error: 'Session not found' });
+            return;
+        }
         const session = activeSessions.get(sessionId)!;
-        if (session.userId !== req.user!.id) { res.status(403).json({ error: 'Unauthorized' }); return; }
+        if (session.userId !== req.user!.id) {
+            res.status(403).json({ error: 'Unauthorized' });
+            return;
+        }
 
         const result = await prisma.log.deleteMany({ where: { source: session.url } });
         res.json({ message: 'Logs cleared', sessionId, deleted: result.count });
