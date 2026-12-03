@@ -38,7 +38,8 @@ COPY --from=build /repo/app/server/dist app/server/dist
 COPY app/server/public app/server/public
 WORKDIR /repo/app/server
 USER node
-EXPOSE 3000
+# 3000: HTTP API. 8081: Socket.IO.
+EXPOSE 3000 8081
 HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=6 \
   CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>r.json()).then(b=>process.exit(b.database==='connected'?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "dist/server.js"]

@@ -15,6 +15,9 @@ COPY packages/shared packages/shared
 COPY app/client app/client
 ARG VITE_API_URL
 ENV VITE_API_URL=$VITE_API_URL
+# Socket.IO listens on its own port, so it has its own address.
+ARG VITE_WS_URL
+ENV VITE_WS_URL=$VITE_WS_URL
 RUN npm run build --workspace app/client
 
 FROM nginx:1.27-alpine AS run

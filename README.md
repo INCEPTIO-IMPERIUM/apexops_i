@@ -113,8 +113,18 @@ cd app/client && npm run dev      # frontend
 
 ```bash
 cp .env.example .env     # root env for compose; fill in secrets
-npm run docker:up        # builds client + server + postgres
+npm run docker:up        # builds client + server + postgres + mail catcher
 ```
+
+| Address | What |
+| --- | --- |
+| http://localhost | Web app |
+| http://localhost:3000 | API |
+| http://localhost:8081 | Socket.IO (chat, live issue list, console monitor) |
+| http://localhost:8025 | Mail the app sends. Caught here and delivered nowhere until `SMTP_*` points at a real provider (see `.env.example`) |
+
+Serving it to other machines means setting `VITE_API_URL`, `VITE_WS_URL`, `APP_URL` and `CORS_ORIGIN` to the
+addresses their browsers use, then rebuilding: the first two are compiled into the web app.
 
 ---
 

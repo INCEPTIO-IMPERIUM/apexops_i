@@ -336,6 +336,8 @@ jobs:
           for name in PG_PASSWORD JWT_SECRET JWT_REFRESH_SECRET AI_KEY_SECRET; do
             echo "$name=$(openssl rand -hex 32)" >> .env
           done
+          # Not the default, so the smoke test can tell that the web build took it.
+          echo "VITE_WS_URL=http://127.0.0.1:8081" >> .env
       - name: Start the stack
         run: docker compose up --detach --build client
       - name: Wait for it
@@ -344,6 +346,8 @@ jobs:
             curl --fail --silent --show-error --output /dev/null --retry 60 --retry-delay 2 --retry-all-errors "$url"
           done
       - name: Smoke test
+        env:
+          SMOKE_WS: http://127.0.0.1:8081
         run: node .github/scripts/smoke.mjs
       - name: Stack logs
         if: failure()
