@@ -48,22 +48,15 @@ const apiKey = (): string | undefined => process.env.GEMINI_API_KEY;
  * sentence is not an API contract, and matching on one breaks the first time
  * someone improves the wording.
  */
-export type AiErrorCode =
-    | 'NO_KEY'
-    | 'INVALID_KEY'
-    | 'RATE_LIMITED'
-    | 'PROVIDER_ERROR'
-    | 'EMPTY_RESPONSE'
-    | 'INVALID_REQUEST';
+export type AiErrorCode = 'NO_KEY' | 'INVALID_KEY' | 'RATE_LIMITED' | 'PROVIDER_ERROR' | 'EMPTY_RESPONSE' | 'INVALID_REQUEST';
 
-const fail = (res: Response, status: number, code: AiErrorCode, error: string, extra?: Record<string, unknown>) =>
-    res.status(status).json({ error, code, ...extra });
+const fail = (res: Response, status: number, code: AiErrorCode, error: string, extra?: Record<string, unknown>) => res.status(status).json({ error, code, ...extra });
 
 /**
  * Which key pays for this request (spec F007).
  *
- * Order: the caller's own stored key, then the org-wide environment key, then
- * nothing. BYOK is a *resolution order in front of* the existing behaviour, not
+ * Order: the caller's own stored key, then (administrators only) the org-wide
+ * environment key, then nothing. BYOK is a *resolution order in front of* the existing behaviour, not
  * a replacement — an install with `GEMINI_API_KEY` set and no user keys behaves
  * exactly as it did before this sprint.
  *
@@ -77,7 +70,7 @@ const fail = (res: Response, status: number, code: AiErrorCode, error: string, e
  * one request and is never held in a module variable — a cache would keep a
  * revoked key working and would survive the row being deleted.
  */
-async function resolveKey(userId: number): Promise<{ key: string; source: 'user' | 'env' } | null> {
+async function resolveKey(userId: number, role: string | undefined): Promise<{ key: string; source: 'user' | 'env' } | null> {
     try {
         const row = await prisma.userAiKey.findUnique({
             where: { userId },
@@ -87,6 +80,11 @@ async function resolveKey(userId: number): Promise<{ key: string; source: 'user'
     } catch (err) {
         console.warn(`[ai] stored key unusable for user ${userId} (${(err as Error).name}); falling back to env key`);
     }
+
+    // The org-wide key is an administrator's. Registration is open, so letting
+    // every account spend it meant anyone could run up the organisation's bill
+    // (30 requests an hour each, across as many accounts as they cared to make).
+    if (role !== 'admin') return null;
 
     const env = apiKey();
     return env ? { key: env, source: 'env' } : null;
@@ -99,7 +97,10 @@ const MAX_HISTORY_MESSAGES = 20;
 const MAX_HISTORY_CHARS = 24_000;
 const MAX_OUTPUT_TOKENS = 2_048;
 
-interface HistoryMessage { role: string; text: string }
+interface HistoryMessage {
+    role: string;
+    text: string;
+}
 
 /** Narrow, cheap, and done before anything is sent anywhere. */
 function validateChatBody(body: unknown): { prompt: string; history: HistoryMessage[] } | { error: string } {
@@ -153,7 +154,7 @@ router.post('/chat', authenticate, aiChatLimiter, async (req: Request, res: Resp
             return;
         }
 
-        const resolved = await resolveKey(req.user!.id);
+        const resolved = await resolveKey(req.user!.id, req.user!.role);
         if (!resolved) {
             // 503, not 500: the service is unavailable by configuration, and the
             // caller did nothing wrong. A 500 here sends people to look for a bug.
@@ -211,8 +212,7 @@ router.post('/chat', authenticate, aiChatLimiter, async (req: Request, res: Resp
             const keyRejected =
                 response.status === 401 ||
                 response.status === 403 ||
-                (Array.isArray(errorData?.error?.details) &&
-                    errorData.error.details.some((d: any) => d?.reason === 'API_KEY_INVALID'));
+                (Array.isArray(errorData?.error?.details) && errorData.error.details.some((d: any) => d?.reason === 'API_KEY_INVALID'));
 
             if (keyRejected) {
                 // The provider's message is logged but NOT echoed: "API key not

@@ -6,7 +6,20 @@ import { createLogSchema, batchLogSchema } from '../schemas/log.schema';
 import { Prisma } from '@prisma/client';
 
 const router = express.Router();
-router.use(authenticate);
+
+/**
+ * Admin only, for every route. These are the server's own logs: instance-wide,
+ * with no owner or project to scope them by. Until 2026-12 reads and writes took
+ * `authenticate` alone, so any account that could register could read every log
+ * and add rows to it; only the two DELETE routes were gated.
+ */
+router.use(authenticate, authorize('admin'));
+
+/** A page is capped, and a non-numeric value falls back instead of reaching Prisma as NaN. */
+const page = (value: unknown, fallback: number, max: number): number => {
+    const n = Number.parseInt(String(value), 10);
+    return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : fallback;
+};
 
 const formatLog = (row: any) => ({
     id: row.id.toString(),
@@ -29,14 +42,14 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         const logs = await prisma.log.findMany({
             where,
             orderBy: { createdAt: 'desc' },
-            take: parseInt(limit as string),
-            skip: parseInt(offset as string),
+            take: page(limit, 100, 500),
+            skip: page(offset, 0, 1_000_000),
         });
 
         res.json(logs.map(formatLog));
     } catch (err: any) {
         console.error('Error fetching logs:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch logs' });
+        res.status(500).json({ error: 'Failed to fetch logs' });
     }
 });
 
@@ -59,7 +72,7 @@ router.get('/stats', async (_req: Request, res: Response): Promise<void> => {
         res.json({ total, byLevel: { errors, warnings, info }, last24Hours, last7Days });
     } catch (err: any) {
         console.error('Error fetching log stats:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch stats' });
+        res.status(500).json({ error: 'Failed to fetch stats' });
     }
 });
 
@@ -67,11 +80,14 @@ router.get('/stats', async (_req: Request, res: Response): Promise<void> => {
 router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     try {
         const log = await prisma.log.findUnique({ where: { id: parseInt(req.params.id as string) } });
-        if (!log) { res.status(404).json({ error: 'Log not found' }); return; }
+        if (!log) {
+            res.status(404).json({ error: 'Log not found' });
+            return;
+        }
         res.json(formatLog(log));
     } catch (err: any) {
         console.error('Error fetching log:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch log' });
+        res.status(500).json({ error: 'Failed to fetch log' });
     }
 });
 
@@ -83,7 +99,7 @@ router.post('/', validate(createLogSchema), async (req: Request, res: Response):
         res.status(201).json(formatLog(log));
     } catch (err: any) {
         console.error('Error creating log:', err);
-        res.status(500).json({ error: err.message || 'Failed to create log' });
+        res.status(500).json({ error: 'Failed to create log' });
     }
 });
 
@@ -105,7 +121,7 @@ router.post('/batch', validate(batchLogSchema), async (req: Request, res: Respon
         res.status(201).json({ created: created.length, logs: created });
     } catch (err: any) {
         console.error('Error creating batch logs:', err);
-        res.status(500).json({ error: err.message || 'Failed to create logs' });
+        res.status(500).json({ error: 'Failed to create logs' });
     }
 });
 
@@ -127,9 +143,12 @@ router.delete('/:id', authorize('admin'), async (req: Request, res: Response): P
         await prisma.log.delete({ where: { id: parseInt(req.params.id as string) } });
         res.json({ deleted: true, id: req.params.id });
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Log not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Log not found' });
+            return;
+        }
         console.error('Error deleting log:', err);
-        res.status(500).json({ error: err.message || 'Failed to delete log' });
+        res.status(500).json({ error: 'Failed to delete log' });
     }
 });
 
@@ -178,7 +197,7 @@ router.delete('/', authorize('admin'), async (req: Request, res: Response): Prom
         res.json({ deleted: result.count });
     } catch (err: any) {
         console.error('Error deleting logs:', err);
-        res.status(500).json({ error: err.message || 'Failed to delete logs' });
+        res.status(500).json({ error: 'Failed to delete logs' });
     }
 });
 

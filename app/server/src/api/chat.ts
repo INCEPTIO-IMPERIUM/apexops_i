@@ -1,24 +1,17 @@
 import { Router } from 'express';
 import prisma from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
+import { chatDirectoryWhere } from '../lib/chatDirectory';
 
 const router = Router();
 
 // GET /api/chat/users?q=...
-// Return list of users that can be added to chat (excluding current user)
+// Users the caller may start a chat with: teammates, or everyone for an admin.
 router.get('/users', authenticate, async (req, res, next) => {
     try {
-        const currentUserId = req.user!.id;
-        const q = (req.query.q as string | undefined)?.trim();
-
-        const where: any = { id: { not: currentUserId } };
-        if (q) {
-            where.OR = [
-                { firstName: { contains: q, mode: 'insensitive' } },
-                { lastName: { contains: q, mode: 'insensitive' } },
-                { email: { contains: q, mode: 'insensitive' } },
-            ];
-        }
+        // `q` can arrive as an array or an object (`?q=a&q=b`, `?q[x]=1`).
+        const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+        const where = chatDirectoryWhere({ currentUserId: req.user!.id, role: req.user!.role, q });
 
         const users = await prisma.user.findMany({
             where,
@@ -40,4 +33,3 @@ router.get('/users', authenticate, async (req, res, next) => {
 });
 
 export default router;
-

@@ -2,12 +2,7 @@ import express, { Request, Response } from 'express';
 import prisma from '../lib/prisma';
 import { authenticate } from '../middleware/auth';
 import { validate } from '../middleware/validate';
-import {
-    createTicketSchema,
-    updateTicketSchema,
-    createTicketCommentSchema,
-    listTicketsQuerySchema,
-} from '../schemas/ticket.schema';
+import { createTicketSchema, updateTicketSchema, createTicketCommentSchema, listTicketsQuerySchema } from '../schemas/ticket.schema';
 import { Prisma, TicketStatus, TicketPriority } from '@prisma/client';
 import { isProjectMember } from '../lib/projectAccess';
 
@@ -33,8 +28,7 @@ const parseTicketId = (raw: string | string[] | undefined): number | null => {
     return Number.isSafeInteger(id) && id > 0 ? id : null;
 };
 
-const fullName = (u: { firstName: string; lastName: string } | null | undefined) =>
-    u ? `${u.firstName} ${u.lastName}`.trim() : undefined;
+const fullName = (u: { firstName: string; lastName: string } | null | undefined) => (u ? `${u.firstName} ${u.lastName}`.trim() : undefined);
 
 const userSelect = { id: true, firstName: true, lastName: true, email: true, avatarUrl: true } as const;
 
@@ -80,10 +74,7 @@ const formatTicket = (t: TicketWithRelations) => ({
  * Returns a string on failure so the caller can answer 400 with something the
  * user can act on, rather than a foreign-key error from Prisma.
  */
-async function resolveProjectId(
-    requested: number | undefined,
-    userId: number
-): Promise<{ projectId: number } | { error: string }> {
+async function resolveProjectId(requested: number | undefined, userId: number): Promise<{ projectId: number } | { error: string }> {
     if (requested !== undefined) {
         const membership = await prisma.projectMember.findUnique({
             where: { projectId_userId: { projectId: requested, userId } },
@@ -115,10 +106,7 @@ async function resolveProjectId(
  * result, not someone else's board). With none supplied, the caller sees exactly
  * the union of the projects they belong to.
  */
-async function memberProjectFilter(
-    userId: number,
-    requested?: number
-): Promise<Prisma.TicketWhereInput> {
+async function memberProjectFilter(userId: number, requested?: number): Promise<Prisma.TicketWhereInput> {
     if (requested !== undefined) {
         const membership = await prisma.projectMember.findUnique({
             where: { projectId_userId: { projectId: requested, userId } },
@@ -150,10 +138,7 @@ async function memberProjectFilter(
  * Returns `projectId` because the assignee check needs it: "is this user a
  * member" is only meaningful against the project the ticket is actually in.
  */
-async function resolveTicketAccess(
-    ticketId: number,
-    userId: number
-): Promise<{ projectId: number } | null> {
+async function resolveTicketAccess(ticketId: number, userId: number): Promise<{ projectId: number } | null> {
     const scope = await memberProjectFilter(userId);
     const ticket = await prisma.ticket.findFirst({
         where: { id: ticketId, ...scope },
@@ -173,10 +158,7 @@ async function resolveTicketAccess(
  * database. Scoping the check to the project closes it, and the 400 says
  * nothing about whether the id exists.
  */
-async function assigneeError(
-    assigneeId: number | null | undefined,
-    projectId: number
-): Promise<string | null> {
+async function assigneeError(assigneeId: number | null | undefined, projectId: number): Promise<string | null> {
     if (!assigneeId) return null;
     const member = await isProjectMember(projectId, assigneeId);
     return member ? null : 'Assignee is not a member of this project';
@@ -234,7 +216,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
         res.json(tickets.map(formatTicket));
     } catch (err: any) {
         console.error('Error fetching tickets:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch tickets' });
+        res.status(500).json({ error: 'Failed to fetch tickets' });
     }
 });
 
@@ -243,10 +225,7 @@ router.get('/', async (req: Request, res: Response): Promise<void> => {
 router.get('/stats', async (req: Request, res: Response): Promise<void> => {
     try {
         const projectId = Number.parseInt(String(req.query.projectId ?? ''), 10);
-        const scope = await memberProjectFilter(
-            req.user!.id,
-            Number.isSafeInteger(projectId) && projectId > 0 ? projectId : undefined
-        );
+        const scope = await memberProjectFilter(req.user!.id, Number.isSafeInteger(projectId) && projectId > 0 ? projectId : undefined);
         // Scoped for the same reason as the list: an unscoped count leaks how
         // much work other people's projects have, which is not nothing.
         const live: Prisma.TicketWhereInput = { ...scope, archivedAt: null };
@@ -257,8 +236,7 @@ router.get('/stats', async (req: Request, res: Response): Promise<void> => {
             prisma.ticket.count({ where: live }),
         ]);
 
-        const countOf = <T extends { _count: { _all: number } }>(rows: T[], match: (r: T) => boolean) =>
-            rows.find(match)?._count._all ?? 0;
+        const countOf = <T extends { _count: { _all: number } }>(rows: T[], match: (r: T) => boolean) => rows.find(match)?._count._all ?? 0;
 
         res.json({
             total,
@@ -277,14 +255,17 @@ router.get('/stats', async (req: Request, res: Response): Promise<void> => {
         });
     } catch (err: any) {
         console.error('Error fetching ticket stats:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch stats' });
+        res.status(500).json({ error: 'Failed to fetch stats' });
     }
 });
 
 // ── GET /:id ─────────────────────────────────────────────────
 router.get('/:id', async (req: Request, res: Response): Promise<void> => {
     const ticketId = parseTicketId(req.params.id);
-    if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
     try {
         const scope = await memberProjectFilter(req.user!.id);
@@ -294,11 +275,14 @@ router.get('/:id', async (req: Request, res: Response): Promise<void> => {
             where: { id: ticketId, ...scope },
             include: ticketInclude,
         });
-        if (!ticket) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!ticket) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
         res.json(formatTicket(ticket));
     } catch (err: any) {
         console.error('Error fetching ticket:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch ticket' });
+        res.status(500).json({ error: 'Failed to fetch ticket' });
     }
 });
 
@@ -312,10 +296,16 @@ router.post('/', validate(createTicketSchema), async (req: Request, res: Respons
         // before it knew where the ticket was going, which is exactly why the
         // check could not be scoped.
         const resolved = await resolveProjectId(projectId, req.user!.id);
-        if ('error' in resolved) { res.status(400).json({ error: resolved.error }); return; }
+        if ('error' in resolved) {
+            res.status(400).json({ error: resolved.error });
+            return;
+        }
 
         const badAssignee = await assigneeError(assigneeId, resolved.projectId);
-        if (badAssignee) { res.status(400).json({ error: badAssignee }); return; }
+        if (badAssignee) {
+            res.status(400).json({ error: badAssignee });
+            return;
+        }
 
         const ticket = await prisma.ticket.create({
             data: {
@@ -335,23 +325,32 @@ router.post('/', validate(createTicketSchema), async (req: Request, res: Respons
         res.status(201).json(formatTicket(ticket));
     } catch (err: any) {
         console.error('Error creating ticket:', err);
-        res.status(500).json({ error: err.message || 'Failed to create ticket' });
+        res.status(500).json({ error: 'Failed to create ticket' });
     }
 });
 
 // ── PUT /:id ─────────────────────────────────────────────────
 router.put('/:id', validate(updateTicketSchema), async (req: Request, res: Response): Promise<void> => {
     const ticketId = parseTicketId(req.params.id);
-    if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
     const { title, description, status, priority, assigneeId, tags, relatedLogs, expectedUpdatedAt } = req.body;
 
     try {
         const access = await resolveTicketAccess(ticketId, req.user!.id);
-        if (!access) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!access) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
 
         const badAssignee = await assigneeError(assigneeId, access.projectId);
-        if (badAssignee) { res.status(400).json({ error: badAssignee }); return; }
+        if (badAssignee) {
+            res.status(400).json({ error: badAssignee });
+            return;
+        }
 
         const updated = await prisma.$transaction(async (tx) => {
             const current = await tx.ticket.findUnique({ where: { id: ticketId }, include: ticketInclude });
@@ -411,7 +410,10 @@ router.put('/:id', validate(updateTicketSchema), async (req: Request, res: Respo
             return { conflict: false as const, ticket: formatTicket(ticket) };
         });
 
-        if (!updated.ticket) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!updated.ticket) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
         if (updated.conflict) {
             res.status(409).json({ error: 'Ticket was modified by someone else', current: updated.ticket });
             return;
@@ -419,20 +421,29 @@ router.put('/:id', validate(updateTicketSchema), async (req: Request, res: Respo
 
         res.json(updated.ticket);
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
         console.error('Error updating ticket:', err);
-        res.status(500).json({ error: err.message || 'Failed to update ticket' });
+        res.status(500).json({ error: 'Failed to update ticket' });
     }
 });
 
 // ── DELETE /:id — soft archive (spec D4) ─────────────────────
 router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
     const ticketId = parseTicketId(req.params.id);
-    if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
     try {
         const access = await resolveTicketAccess(ticketId, req.user!.id);
-        if (!access) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!access) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
 
         const ticket = await prisma.ticket.update({
             where: { id: ticketId },
@@ -441,20 +452,29 @@ router.delete('/:id', async (req: Request, res: Response): Promise<void> => {
         });
         res.json({ archived: true, ticket: formatTicket(ticket) });
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
         console.error('Error archiving ticket:', err);
-        res.status(500).json({ error: err.message || 'Failed to archive ticket' });
+        res.status(500).json({ error: 'Failed to archive ticket' });
     }
 });
 
 // ── POST /:id/restore ────────────────────────────────────────
 router.post('/:id/restore', async (req: Request, res: Response): Promise<void> => {
     const ticketId = parseTicketId(req.params.id);
-    if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
     try {
         const access = await resolveTicketAccess(ticketId, req.user!.id);
-        if (!access) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!access) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
 
         const ticket = await prisma.ticket.update({
             where: { id: ticketId },
@@ -463,23 +483,32 @@ router.post('/:id/restore', async (req: Request, res: Response): Promise<void> =
         });
         res.json(formatTicket(ticket));
     } catch (err: any) {
-        if (err.code === 'P2025') { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (err.code === 'P2025') {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
         console.error('Error restoring ticket:', err);
-        res.status(500).json({ error: err.message || 'Failed to restore ticket' });
+        res.status(500).json({ error: 'Failed to restore ticket' });
     }
 });
 
 // ── GET /:id/comments ────────────────────────────────────────
 router.get('/:id/comments', async (req: Request, res: Response): Promise<void> => {
     const ticketId = parseTicketId(req.params.id);
-    if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
     try {
         // Comments carry author names and free-text discussion of a bug. Serving
         // them by bare ticket id leaked another project's thread to anyone who
         // could increment an integer.
         const access = await resolveTicketAccess(ticketId, req.user!.id);
-        if (!access) { res.status(404).json({ error: 'Ticket not found' }); return; }
+        if (!access) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
+        }
 
         const comments = await prisma.ticketComment.findMany({
             where: { ticketId },
@@ -489,38 +518,40 @@ router.get('/:id/comments', async (req: Request, res: Response): Promise<void> =
         res.json(comments.map(formatComment));
     } catch (err: any) {
         console.error('Error fetching ticket comments:', err);
-        res.status(500).json({ error: err.message || 'Failed to fetch comments' });
+        res.status(500).json({ error: 'Failed to fetch comments' });
     }
 });
 
 // ── POST /:id/comments ───────────────────────────────────────
-router.post(
-    '/:id/comments',
-    validate(createTicketCommentSchema),
-    async (req: Request, res: Response): Promise<void> => {
-        const ticketId = parseTicketId(req.params.id);
-        if (ticketId === null) { res.status(404).json({ error: 'Ticket not found' }); return; }
+router.post('/:id/comments', validate(createTicketCommentSchema), async (req: Request, res: Response): Promise<void> => {
+    const ticketId = parseTicketId(req.params.id);
+    if (ticketId === null) {
+        res.status(404).json({ error: 'Ticket not found' });
+        return;
+    }
 
-        try {
-            const access = await resolveTicketAccess(ticketId, req.user!.id);
-            if (!access) { res.status(404).json({ error: 'Ticket not found' }); return; }
-
-            const comment = await prisma.ticketComment.create({
-                data: {
-                    ticketId,
-                    authorId: req.user?.id ?? null,
-                    kind: 'comment',
-                    body: req.body.body,
-                },
-                include: commentInclude,
-            });
-
-            res.status(201).json(formatComment(comment));
-        } catch (err: any) {
-            console.error('Error creating ticket comment:', err);
-            res.status(500).json({ error: err.message || 'Failed to create comment' });
+    try {
+        const access = await resolveTicketAccess(ticketId, req.user!.id);
+        if (!access) {
+            res.status(404).json({ error: 'Ticket not found' });
+            return;
         }
-    },
-);
+
+        const comment = await prisma.ticketComment.create({
+            data: {
+                ticketId,
+                authorId: req.user?.id ?? null,
+                kind: 'comment',
+                body: req.body.body,
+            },
+            include: commentInclude,
+        });
+
+        res.status(201).json(formatComment(comment));
+    } catch (err: any) {
+        console.error('Error creating ticket comment:', err);
+        res.status(500).json({ error: 'Failed to create comment' });
+    }
+});
 
 export default router;

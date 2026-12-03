@@ -22,6 +22,7 @@ import ingestRoutes from './api/ingest';
 import { parseDirectRoom, isParticipant, sanitizeMessageContent, RateLimiter } from './utils/chatRoom';
 import prisma from './lib/prisma';
 import { SECRET_KEY, JWT_ALGORITHM } from './lib/jwtSecrets';
+import { authenticate, authorize } from './middleware/auth';
 import { scheduleRetentionPrune } from './lib/retention';
 import { resolveMembership } from './lib/projectAccess';
 import { attachIssueStream } from './lib/issueStreamHandler';
@@ -415,15 +416,19 @@ app.post('/register', (req: Request, res: Response) => res.redirect(307, '/api/a
 app.post('/login', (req: Request, res: Response) => res.redirect(307, '/api/auth/login'));
 app.get('/profile', (req: Request, res: Response) => res.redirect(307, '/api/auth/profile'));
 
-app.get('/api/console-logs/targets', (_req: Request, res: Response) => {
+// Admin only: it lists the URL of every site currently being monitored.
+app.get('/api/console-logs/targets', authenticate, authorize('admin'), (_req: Request, res: Response) => {
     res.json(Array.from(connectedClients.targetApps.values()));
 });
 
 // ── Error Handling ───────────────────────────────────────────
 app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
     console.error('Error:', err);
-    res.status(err.status || 500).json({
-        error: err.message || 'Internal Server Error',
+    const status = Number.isInteger(err.status) && err.status >= 400 ? err.status : 500;
+    res.status(status).json({
+        // A 4xx message is written for the caller (body-parser's "request entity
+        // too large"). A 5xx message is whatever Prisma or a driver threw.
+        error: status >= 500 && process.env.NODE_ENV === 'production' ? 'Internal Server Error' : err.message || 'Internal Server Error',
         ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),
     });
 });

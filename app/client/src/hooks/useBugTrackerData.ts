@@ -35,7 +35,9 @@ export function useBugTrackerData(projectId?: number): UseBugTrackerDataResult {
         setLoading(true);
         try {
             const [logsData, ticketsData] = await Promise.all([
-                projectId ? Promise.resolve<Log[]>([]) : logsAPI.getAll(),
+                // Admin-only on the server, and nothing here renders it: a 403 for a
+                // regular user must not take the ticket board down with it.
+                projectId ? Promise.resolve<Log[]>([]) : logsAPI.getAll().catch((): Log[] => []),
                 ticketsAPI.getAll(projectId ? { projectId } : undefined),
             ]);
             setLogs(logsData ?? []);

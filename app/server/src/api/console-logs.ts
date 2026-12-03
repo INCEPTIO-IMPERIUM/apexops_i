@@ -41,17 +41,26 @@ const router = express.Router();
 router.post('/', authenticate, authorize('admin'), urlScanLimiter, async (req: Request, res: Response): Promise<void> => {
     const { url } = req.body;
 
-    if (!url || typeof url !== 'string') { res.status(400).json({ error: 'URL is required' }); return; }
+    if (!url || typeof url !== 'string') {
+        res.status(400).json({ error: 'URL is required' });
+        return;
+    }
 
     const guard = await assertFetchableUrl(url);
-    if (!guard.ok) { res.status(400).json({ error: guard.reason }); return; }
+    if (!guard.ok) {
+        res.status(400).json({ error: guard.reason });
+        return;
+    }
 
     let puppeteer: any;
     let browser: any = null;
 
     try {
-        try { puppeteer = require('puppeteer'); } catch (e: any) {
-            res.status(500).json({ error: 'Puppeteer is not installed.', details: e.message }); return;
+        try {
+            puppeteer = require('puppeteer');
+        } catch (e: any) {
+            res.status(500).json({ error: 'Puppeteer is not installed.', details: e.message });
+            return;
         }
 
         try {
@@ -61,7 +70,8 @@ router.post('/', authenticate, authorize('admin'), urlScanLimiter, async (req: R
                 timeout: 30000,
             });
         } catch (e: any) {
-            res.status(500).json({ error: 'Failed to launch browser', details: e.message }); return;
+            res.status(500).json({ error: 'Failed to launch browser', details: e.message });
+            return;
         }
 
         const page = await browser.newPage();
@@ -98,19 +108,28 @@ router.post('/', authenticate, authorize('admin'), urlScanLimiter, async (req: R
 
         // Save to DB
         if (consoleMessages.length > 0) {
-            await Promise.all(consoleMessages.map((log) =>
-                prisma.log.create({ data: { level: log.level, message: log.message, source: log.source, stack: log.stack || null } }).catch(() => {})
-            ));
+            await Promise.all(
+                consoleMessages.map((log) => prisma.log.create({ data: { level: log.level, message: log.message, source: log.source, stack: log.stack || null } }).catch(() => {})),
+            );
         }
 
-        res.json(consoleMessages.map((log, i) => ({
-            id: `console-${Date.now()}-${i}`,
-            timestamp: new Date().toISOString(),
-            level: log.level, message: log.message, source: log.source, stack: log.stack,
-        })));
+        res.json(
+            consoleMessages.map((log, i) => ({
+                id: `console-${Date.now()}-${i}`,
+                timestamp: new Date().toISOString(),
+                level: log.level,
+                message: log.message,
+                source: log.source,
+                stack: log.stack,
+            })),
+        );
     } catch (err: any) {
-        if (browser) { try { await browser.close(); } catch {} }
-        res.status(500).json({ error: err.message || 'Failed to fetch console logs', details: err.toString() });
+        if (browser) {
+            try {
+                await browser.close();
+            } catch {}
+        }
+        res.status(500).json({ error: 'Failed to fetch console logs', details: err.toString() });
     }
 });
 

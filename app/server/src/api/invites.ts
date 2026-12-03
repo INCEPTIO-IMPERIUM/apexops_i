@@ -14,8 +14,7 @@ import { hashInviteToken, normalizeEmail } from '../lib/invites';
 const router = express.Router();
 router.use(authenticate);
 
-const displayName = (u: { firstName: string; lastName: string }) =>
-    [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
+const displayName = (u: { firstName: string; lastName: string }) => [u.firstName, u.lastName].filter(Boolean).join(' ').trim();
 
 type InviteLookup = NonNullable<Awaited<ReturnType<typeof findInvite>>>;
 
@@ -45,8 +44,7 @@ async function findInvite(token: string | string[] | undefined) {
  * a small oracle about the project's activity. The accept screen only needs to
  * know that it is dead and that asking the inviter again is the fix.
  */
-const isGone = (invite: InviteLookup): boolean =>
-    invite.status !== 'pending' || invite.expiresAt.getTime() < Date.now();
+const isGone = (invite: InviteLookup): boolean => invite.status !== 'pending' || invite.expiresAt.getTime() < Date.now();
 
 /**
  * The binding email comes from the **database**, not from `req.user.email`.
@@ -65,7 +63,10 @@ async function callerEmail(userId: number): Promise<string | null> {
 router.get('/:token', async (req: Request, res: Response): Promise<void> => {
     try {
         const invite = await findInvite(req.params.token);
-        if (!invite) { res.status(404).json({ error: 'Invite not found' }); return; }
+        if (!invite) {
+            res.status(404).json({ error: 'Invite not found' });
+            return;
+        }
         if (isGone(invite)) {
             res.status(410).json({ error: 'This invite has expired or is no longer valid' });
             return;
@@ -88,7 +89,7 @@ router.get('/:token', async (req: Request, res: Response): Promise<void> => {
         });
     } catch (err: any) {
         console.error('Error reading invite:', err);
-        res.status(500).json({ error: err.message || 'Failed to read invite' });
+        res.status(500).json({ error: 'Failed to read invite' });
     }
 });
 
@@ -96,7 +97,10 @@ router.get('/:token', async (req: Request, res: Response): Promise<void> => {
 router.post('/:token/accept', async (req: Request, res: Response): Promise<void> => {
     try {
         const invite = await findInvite(req.params.token);
-        if (!invite) { res.status(404).json({ error: 'Invite not found' }); return; }
+        if (!invite) {
+            res.status(404).json({ error: 'Invite not found' });
+            return;
+        }
         if (isGone(invite)) {
             res.status(410).json({ error: 'This invite has expired or is no longer valid' });
             return;
@@ -149,7 +153,7 @@ router.post('/:token/accept', async (req: Request, res: Response): Promise<void>
         });
     } catch (err: any) {
         console.error('Error accepting invite:', err);
-        res.status(500).json({ error: err.message || 'Failed to accept invite' });
+        res.status(500).json({ error: 'Failed to accept invite' });
     }
 });
 
