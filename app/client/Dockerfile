@@ -20,7 +20,7 @@ ARG VITE_WS_URL
 ENV VITE_WS_URL=$VITE_WS_URL
 RUN npm run build --workspace app/client
 
-FROM nginx:1.27-alpine AS run
+FROM nginx:1.31-alpine AS run
 COPY --from=build /repo/app/client/dist /usr/share/nginx/html
 COPY app/client/nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
